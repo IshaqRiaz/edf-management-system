@@ -16,6 +16,7 @@ import {
   Moon,
   Check,
   Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -23,6 +24,8 @@ interface SettingsModalProps {
   onClose: () => void;
   categories: Category[];
   onRefreshCategories: () => void;
+  isLiveSyncEnabled?: boolean;
+  onToggleLiveSync?: (enabled: boolean) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -30,6 +33,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   categories,
   onRefreshCategories,
+  isLiveSyncEnabled = true,
+  onToggleLiveSync,
 }) => {
   const { user, isAdmin } = useAuth();
   const { theme, setTheme, accent, setAccent } = useTheme();
@@ -539,6 +544,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
           )}
+        </div>
+
+        {/* Persistent Live Sync Setting Bar */}
+        <div className="px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-950/50 flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
+                isLiveSyncEnabled
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-stone-100 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-400 dark:text-stone-500'
+              }`}
+            >
+              <RefreshCw className={`w-4 h-4 ${isLiveSyncEnabled ? 'animate-[spin_6s_linear_infinite]' : ''}`} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="live-sync-toggle"
+                  className="text-xs font-extrabold text-stone-900 dark:text-white cursor-pointer"
+                >
+                  Live Sync
+                </label>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                    isLiveSyncEnabled
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-400'
+                  }`}
+                >
+                  {isLiveSyncEnabled ? 'Active' : 'Paused'}
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
+                Periodically polls EDF records in the background every 5 seconds when online
+              </p>
+            </div>
+          </div>
+
+          <button
+            id="live-sync-toggle"
+            type="button"
+            role="switch"
+            aria-checked={isLiveSyncEnabled}
+            aria-label="Toggle Live Sync background polling"
+            onClick={() => onToggleLiveSync?.(!isLiveSyncEnabled)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+              isLiveSyncEnabled
+                ? 'bg-emerald-600 focus-visible:ring-emerald-500'
+                : 'bg-stone-300 dark:bg-stone-700 focus-visible:ring-stone-400'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                isLiveSyncEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
         </div>
       </div>
     </div>

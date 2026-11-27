@@ -40,7 +40,6 @@ import {
   ArrowRight,
   TrendingUp,
   History,
-  PlusCircle,
   FileUp,
   Download,
   FileDown,
@@ -217,7 +216,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
   stats,
   edfs = [],
   onFilterNavigate,
-  onOpenCreate,
   onOpenImport,
   onExportCSV,
   onRefresh,
@@ -524,24 +522,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  const getBannerBtnColor = (acc: AccentColor) => {
-    switch (acc) {
-      case 'grapefruit':
-        return 'text-rose-700 hover:bg-rose-50';
-      case 'slate':
-        return 'text-slate-800 hover:bg-slate-100';
-      case 'teal':
-        return 'text-teal-700 hover:bg-teal-50';
-      case 'amber':
-        return 'text-amber-800 hover:bg-amber-50';
-      case 'blue':
-        return 'text-blue-700 hover:bg-blue-50';
-      case 'indigo':
-      default:
-        return 'text-rose-700 hover:bg-rose-50';
-    }
-  };
-
   const getProgressGradient = (acc: AccentColor) => {
     switch (acc) {
       case 'grapefruit':
@@ -716,63 +696,40 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="space-y-6 w-full min-w-0">
-      {/* Welcome & Quick Action Bar (Compact Modern Size) */}
-      <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-4 sm:p-5 rounded-2xl bg-gradient-to-r ${getBannerGradient(accent)} text-white shadow-xl transition-all duration-300 w-full min-w-0`}>
-        <div className="min-w-0">
+      {/* Welcome & Quick Action Bar */}
+      <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-gradient-to-r ${getBannerGradient(accent)} text-white shadow-xl transition-all duration-300 w-full min-w-0`}>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur text-[11px] font-bold">
               <TrendingUp className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Demand Form Coordinator Hub</span>
-            </div>
-            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/25 backdrop-blur text-emerald-100 text-[10px] font-semibold border border-emerald-400/30">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-              <span>Auto-refresh 5s</span>
-            </div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur text-white text-[10px] font-extrabold border border-white/25">
-              <span>
-                {effectiveTotal} Unique EDF{effectiveTotal === 1 ? '' : 's'} (by ID)
-              </span>
-              {hasActiveStatsFilter && hasEdfsData && (
-                <span className="opacity-85 font-semibold">
-                  • of {effectiveUnfilteredTotal} Total
-                </span>
-              )}
             </div>
           </div>
           <h2 className="text-lg sm:text-xl font-black tracking-tight truncate">
             EDF Operational Overview
           </h2>
           <p className="text-rose-100 text-xs mt-0.5 max-w-xl font-medium">
-            Monitor real-time demand statuses, live countdown deadlines, and department requests aggregated by unique EDF IDs.
+            Monitor real-time demand statuses, live countdown deadlines, and department requests.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col items-stretch gap-2 w-full sm:w-52 shrink-0 sm:self-center">
           {isAdmin && (
-            <>
-              <button
-                onClick={onOpenCreate}
-                className={`flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-white ${getBannerBtnColor(accent)} font-extrabold text-xs shadow-sm hover:shadow-md hover:scale-[1.02] active:scale-95 transition-all cursor-pointer`}
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Create EDF</span>
-              </button>
-              <button
-                onClick={onOpenImport}
-                className="flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs border border-white/25 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer shadow-2xs"
-              >
-                <FileUp className="w-3.5 h-3.5" />
-                <span>Import Excel and CSV</span>
-              </button>
-            </>
+            <button
+              onClick={onOpenImport}
+              className="w-full flex items-center justify-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs border border-white/25 hover:scale-[1.01] active:scale-95 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+            >
+              <FileUp className="w-3.5 h-3.5 shrink-0" />
+              <span>Import Excel and CSV</span>
+            </button>
           )}
           <button
             onClick={() => onExportCSV(hasEdfsData ? uniqueEdfs : undefined, activeStatsFilterLabel)}
             disabled={effectiveTotal === 0}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 hover:scale-[1.01] active:scale-95 transition-all cursor-pointer shadow-2xs disabled:opacity-50 whitespace-nowrap"
             title={`Export ${effectiveTotal} matching unique EDF${effectiveTotal === 1 ? '' : 's'} to CSV`}
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 shrink-0" />
             <span>Export CSV ({effectiveTotal})</span>
           </button>
           <button
@@ -781,10 +738,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
               generateMergedEdfPdf(uniqueEdfs, activeStatsFilterLabel);
             }}
             disabled={!hasEdfsData || uniqueEdfs.length === 0}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 hover:scale-[1.01] active:scale-95 transition-all cursor-pointer shadow-2xs disabled:opacity-50 whitespace-nowrap"
             title={`Export ${uniqueEdfs.length} matching unique EDF${uniqueEdfs.length === 1 ? '' : 's'} to PDF`}
           >
-            <FileDown className="w-3.5 h-3.5" />
+            <FileDown className="w-3.5 h-3.5 shrink-0" />
             <span>Export PDF ({hasEdfsData ? uniqueEdfs.length : 0})</span>
           </button>
         </div>

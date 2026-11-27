@@ -68,10 +68,16 @@ const MainLayout: React.FC = () => {
   const [stats, setStats] = useState<DashboardStats>(initialStats);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Sync Queue Tracking
+  // Sync Queue Tracking & Live Sync Preference
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const isSyncingRef = useRef(false);
+  const [isLiveSyncEnabled, setIsLiveSyncEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('edf_live_sync') !== 'false';
+    }
+    return true;
+  });
 
   // Modals
   const [viewingEdf, setViewingEdf] = useState<EDF | null>(null);
@@ -347,16 +353,39 @@ const MainLayout: React.FC = () => {
     }
   }, [token, refreshAllData]);
 
-  // Periodic subtle background poll when online
+  // Periodic subtle background poll when online and Live Sync is enabled
   useEffect(() => {
-    if (!token || !isOnline) return;
+    if (!token || !isOnline || !isLiveSyncEnabled) return;
     const interval = setInterval(() => {
       fetchEDFs();
       fetchStats();
       processSyncQueue();
     }, 5000);
     return () => clearInterval(interval);
-  }, [token, isOnline, fetchEDFs, fetchStats, processSyncQueue]);
+  }, [token, isOnline, isLiveSyncEnabled, fetchEDFs, fetchStats, processSyncQueue]);
+
+  const handleToggleLiveSync = useCallback(
+    (enabled: boolean) => {
+      setIsLiveSyncEnabled(enabled);
+      try {
+        localStorage.setItem('edf_live_sync', String(enabled));
+      } catch {
+        // ignore storage errors
+      }
+      if (enabled && token && isOnline) {
+        fetchEDFs();
+        fetchStats();
+        processSyncQueue();
+      }
+      showToast(
+        enabled
+          ? 'Live Sync enabled — refreshing EDF data in the background.'
+          : 'Live Sync paused — background polling disabled.',
+        'info'
+      );
+    },
+    [token, isOnline, fetchEDFs, fetchStats, processSyncQueue, showToast]
+  );
 
   // Handle Dashboard Click Navigation to Filtered Records
   const handleFilterNavigate = (
@@ -1049,6 +1078,8 @@ const MainLayout: React.FC = () => {
           onClose={() => setIsSettingsOpen(false)}
           categories={categories}
           onRefreshCategories={fetchCategories}
+          isLiveSyncEnabled={isLiveSyncEnabled}
+          onToggleLiveSync={handleToggleLiveSync}
         />
       )}
 
