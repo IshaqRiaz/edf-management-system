@@ -654,7 +654,7 @@ app.get('/api/edfs', authenticate, async (req: Request, res: Response) => {
     const { category, status, search, overdue } = req.query;
 
     const [edfList, allItems] = await Promise.all([
-      db.select().from(edfs).orderBy(desc(edfs.id)),
+      db.select().from(edfs).orderBy(sql`${edfs.createdAt} DESC NULLS LAST`, desc(edfs.id)),
       db.select().from(edfItems),
     ]);
 

@@ -36,7 +36,7 @@ import {
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { exportEDFsToMultiRowCSV } from './utils/csvExport.ts';
-import { countUniqueEdfStats } from './utils/exportHelpers.ts';
+import { countUniqueEdfStats, sortEdfsByCreationDesc } from './utils/exportHelpers.ts';
 
 const initialStats: DashboardStats = {
   total: 0,
@@ -165,13 +165,14 @@ const MainLayout: React.FC = () => {
 
     const data = await fetchWithRetry('/api/edfs');
     if (Array.isArray(data)) {
-      setEdfs(data);
+      const sortedData = sortEdfsByCreationDesc(data);
+      setEdfs(sortedData);
       // Persist latest state to IndexedDB
-      await saveLocalEDFs(data);
+      await saveLocalEDFs(sortedData);
     } else {
       // Fallback to IndexedDB
       const local = await getLocalEDFs();
-      if (local && local.length > 0) setEdfs(local);
+      if (local && local.length > 0) setEdfs(sortEdfsByCreationDesc(local));
     }
   }, [fetchWithRetry, isOnline]);
 
@@ -426,7 +427,7 @@ const MainLayout: React.FC = () => {
       // Store in IndexedDB and enqueue sync
       await upsertLocalEDF(localEdf);
       await enqueueSyncAction('create', payload);
-      setEdfs((prev) => [localEdf, ...prev]);
+      setEdfs((prev) => sortEdfsByCreationDesc([localEdf, ...prev]));
       setStats((prev) => computeStatsFromEDFs([localEdf, ...edfs]));
       await refreshSyncCount();
       setIsCreateModalOpen(false);
@@ -449,7 +450,7 @@ const MainLayout: React.FC = () => {
         // Fallback to offline queue if server is down
         await upsertLocalEDF(localEdf);
         await enqueueSyncAction('create', payload);
-        setEdfs((prev) => [localEdf, ...prev]);
+        setEdfs((prev) => sortEdfsByCreationDesc([localEdf, ...prev]));
         setStats((prev) => computeStatsFromEDFs([localEdf, ...edfs]));
         await refreshSyncCount();
         setIsCreateModalOpen(false);
@@ -467,7 +468,7 @@ const MainLayout: React.FC = () => {
       // Network failed mid-request: save offline safely
       await upsertLocalEDF(localEdf);
       await enqueueSyncAction('create', payload);
-      setEdfs((prev) => [localEdf, ...prev]);
+      setEdfs((prev) => sortEdfsByCreationDesc([localEdf, ...prev]));
       setStats((prev) => computeStatsFromEDFs([localEdf, ...edfs]));
       await refreshSyncCount();
       setIsCreateModalOpen(false);

@@ -13,9 +13,18 @@ import {
   filterEdfsForExport,
   getEffectiveEdfState,
   getExportFilterLabel,
+  sortEdfsByCreationDesc,
 } from '../utils/exportHelpers.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { useAuth } from '../context/AuthContext.tsx';
 import { getCategoryBadgeClass } from '../utils/categoryColors.ts';
+import {
+  QuickFilterType,
+  matchesMyRequests,
+  matchesHighPriority,
+  matchesDueToday,
+  matchesQuickFilter,
+} from '../utils/quickFilterHelpers.ts';
 import {
   Search,
   Filter,
@@ -59,6 +68,62 @@ export const isDueWithin24Hours = (requiredDate: string | Date, status?: string)
   const now = Date.now();
   const diffMs = reqTime - now;
   return diffMs <= 24 * 60 * 60 * 1000 && diffMs > 0;
+};
+
+export const getEdfStatusBorderClasses = (
+  item: EDF,
+  options: {
+    variant: 'card' | 'row';
+    isDimmed?: boolean;
+    isSearchMatch?: boolean;
+    isRowSelected?: boolean;
+  }
+): string => {
+  const { variant, isDimmed, isSearchMatch, isRowSelected } = options;
+
+  if (isDimmed) {
+    return variant === 'card'
+      ? 'opacity-30 dark:opacity-20 contrast-75 saturate-50 hover:opacity-95 hover:contrast-100 hover:saturate-100 bg-slate-100/40 dark:bg-slate-900/30 border-slate-200/80 dark:border-slate-800 border-l-2 border-l-slate-300 dark:border-l-slate-700'
+      : 'opacity-30 dark:opacity-20 contrast-75 saturate-50 hover:opacity-95 hover:contrast-100 hover:saturate-100 bg-slate-100/50 dark:bg-slate-900/30 border-l-2 border-l-slate-300 dark:border-l-slate-700';
+  }
+
+  const effective = getEffectiveEdfState(item);
+  const isDueSoon = isDueWithin24Hours(item.requiredDate, item.status);
+  const searchHighlight = isSearchMatch
+    ? 'ring-1 ring-amber-400/50 dark:ring-amber-500/30 shadow-xs'
+    : '';
+
+  if (variant === 'card') {
+    if (effective.isOverdue) {
+      return `bg-red-50/35 dark:bg-red-950/20 border-red-200/80 dark:border-red-900/60 border-l-4 border-l-red-500 dark:border-l-red-500 ${searchHighlight}`;
+    }
+    if (effective.isReceived) {
+      return `bg-emerald-50/25 dark:bg-emerald-950/15 border-emerald-200/75 dark:border-emerald-900/50 border-l-4 border-l-emerald-500 dark:border-l-emerald-500 ${searchHighlight}`;
+    }
+    if (effective.isPartiallyReceived) {
+      return `bg-amber-50/30 dark:bg-amber-950/15 border-amber-200/80 dark:border-amber-900/50 border-l-4 border-l-amber-500 dark:border-l-amber-400 ${searchHighlight}`;
+    }
+    if (isDueSoon) {
+      return `bg-orange-50/25 dark:bg-orange-950/15 border-orange-200/75 dark:border-orange-900/45 border-l-4 border-l-orange-400 dark:border-l-orange-500 ${searchHighlight}`;
+    }
+    return `bg-white dark:bg-slate-900 border-slate-200/85 dark:border-slate-800 border-l-4 border-l-slate-300 dark:border-l-slate-700 ${searchHighlight}`;
+  }
+
+  // Desktop table row variant
+  const selectedBg = isRowSelected ? 'bg-indigo-50/30 dark:bg-indigo-950/20' : '';
+  if (effective.isOverdue) {
+    return `${selectedBg || 'bg-red-50/40 dark:bg-red-950/25'} font-medium border-l-4 border-l-red-600 dark:border-l-red-500 ${searchHighlight}`;
+  }
+  if (effective.isReceived) {
+    return `${selectedBg || 'bg-emerald-50/20 dark:bg-emerald-950/10 hover:bg-emerald-50/35 dark:hover:bg-emerald-950/20'} border-l-4 border-l-emerald-500/85 dark:border-l-emerald-500 ${searchHighlight}`;
+  }
+  if (effective.isPartiallyReceived) {
+    return `${selectedBg || 'bg-amber-50/25 dark:bg-amber-950/15 hover:bg-amber-50/40 dark:hover:bg-amber-950/25'} border-l-4 border-l-amber-500 dark:border-l-amber-400 ${searchHighlight}`;
+  }
+  if (isDueSoon) {
+    return `${selectedBg || 'bg-orange-50/25 dark:bg-orange-950/20'} font-medium border-l-4 border-l-orange-400 dark:border-l-orange-500 ${searchHighlight}`;
+  }
+  return `${selectedBg || 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'} border-l-4 border-l-slate-200 dark:border-l-slate-700 ${searchHighlight}`;
 };
 
 export const checkItemMatchesSearch = (item: EDFItem, query: string): boolean => {
@@ -166,6 +231,7 @@ export const EDFList: React.FC<EDFListProps> = ({
   onSearchQueryChange,
 }) => {
   const { accent } = useTheme();
+  const { user } = useAuth();
   const [localSearch, setLocalSearch] = useState('');
   const search = searchQuery !== undefined ? searchQuery : localSearch;
   const setSearch = (query: string) => {
@@ -189,6 +255,11 @@ export const EDFList: React.FC<EDFListProps> = ({
   const [overdueOnly, setOverdueOnly] = useState<boolean>(initialOverdueOnly);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [dateFilter, setDateFilter] = useState<string>('all'); // all, today, this-week, this-month
+  const [activeQuickFilter, setActiveQuickFilter] = useState<QuickFilterType | null>(null);
+
+  const handleToggleQuickFilter = (chip: QuickFilterType) => {
+    setActiveQuickFilter((prev) => (prev === chip ? null : chip));
+  };
 
   // Expandable row & inline item receiving states
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
@@ -218,7 +289,7 @@ export const EDFList: React.FC<EDFListProps> = ({
     return () => clearTimeout(timer);
   }, [search]);
 
-  const filterAnimationKey = `${activeTab}|${selectedCategory}|${selectedStatus}|${overdueOnly}|${dateFilter}|${dimNonMatching}|${debouncedSearchAnim}`;
+  const filterAnimationKey = `${activeTab}|${selectedCategory}|${selectedStatus}|${overdueOnly}|${dateFilter}|${activeQuickFilter || 'none'}|${dimNonMatching}|${debouncedSearchAnim}`;
 
   // Search match statistics across unique EDF numbers
   const searchMatchStats = useMemo(() => {
@@ -305,10 +376,10 @@ export const EDFList: React.FC<EDFListProps> = ({
     }
   };
 
-  // Filtered EDFs for on-screen table display
-  const filteredEdfs = useMemo(() => {
+  // Base filtered EDFs before quick-toggle chips (sorted strictly by Creation Date & Time, Newest First)
+  const baseFilteredEdfs = useMemo(() => {
     const nowMs = Date.now();
-    return edfs.filter((item) => {
+    const filtered = edfs.filter((item) => {
       // Category filter
       if (selectedCategory !== 'All' && item.category.toLowerCase() !== selectedCategory.toLowerCase()) {
         return false;
@@ -363,7 +434,18 @@ export const EDFList: React.FC<EDFListProps> = ({
 
       return true;
     });
+
+    return sortEdfsByCreationDesc(filtered);
   }, [edfs, selectedCategory, selectedStatus, overdueOnly, search, dateFilter, dimNonMatching]);
+
+  // Filtered EDFs for on-screen table display (applies active quick-toggle chip)
+  const filteredEdfs = useMemo(() => {
+    if (!activeQuickFilter) return baseFilteredEdfs;
+    const nowMs = Date.now();
+    return baseFilteredEdfs.filter((item) =>
+      matchesQuickFilter(item, activeQuickFilter, user, nowMs)
+    );
+  }, [baseFilteredEdfs, activeQuickFilter, user]);
 
   // Export-scoped unique EDF records strictly matching ALL active filters (excluding dimmed non-matching items)
   const activeExportStatusFilter: ExportFilterType = overdueOnly
@@ -372,7 +454,7 @@ export const EDFList: React.FC<EDFListProps> = ({
     ? 'Total'
     : (selectedStatus as ExportFilterType);
 
-  const uniqueFilteredEdfs = useMemo(() => {
+  const baseUniqueFilteredEdfs = useMemo(() => {
     return filterEdfsForExport(edfs, {
       statusFilter: activeExportStatusFilter,
       categoryFilter: selectedCategory,
@@ -380,6 +462,29 @@ export const EDFList: React.FC<EDFListProps> = ({
       dateFilter,
     }).filteredEdfs;
   }, [edfs, activeExportStatusFilter, selectedCategory, search, dateFilter]);
+
+  const quickFilterCounts = useMemo(() => {
+    const nowMs = Date.now();
+    return {
+      myRequests: countUniqueEdfsById(
+        baseUniqueFilteredEdfs.filter((e) => matchesMyRequests(e, user))
+      ),
+      highPriority: countUniqueEdfsById(
+        baseUniqueFilteredEdfs.filter((e) => matchesHighPriority(e, nowMs))
+      ),
+      dueToday: countUniqueEdfsById(
+        baseUniqueFilteredEdfs.filter((e) => matchesDueToday(e, nowMs))
+      ),
+    };
+  }, [baseUniqueFilteredEdfs, user]);
+
+  const uniqueFilteredEdfs = useMemo(() => {
+    if (!activeQuickFilter) return baseUniqueFilteredEdfs;
+    const nowMs = Date.now();
+    return baseUniqueFilteredEdfs.filter((e) =>
+      matchesQuickFilter(e, activeQuickFilter, user, nowMs)
+    );
+  }, [baseUniqueFilteredEdfs, activeQuickFilter, user]);
 
   const activeExportFilterLabel = useMemo(() => {
     return getExportFilterLabel({
@@ -926,6 +1031,109 @@ export const EDFList: React.FC<EDFListProps> = ({
           </div>
         )}
 
+        {/* Quick-Toggle Filter Chips: My Requests, High Priority, Due Today */}
+        <div
+          data-testid="quick-filter-chips"
+          className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800 min-w-0"
+        >
+          <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 mr-0.5 flex items-center gap-1 shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Quick Filters:</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={() => handleToggleQuickFilter('my-requests')}
+            aria-pressed={activeQuickFilter === 'my-requests'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              activeQuickFilter === 'my-requests'
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20'
+                : 'bg-slate-50 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30'
+            }`}
+            title="Show EDFs requested by or created by you"
+          >
+            <User className="w-3.5 h-3.5 shrink-0" />
+            <span>My Requests</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-black tabular-nums ${
+                activeQuickFilter === 'my-requests'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {quickFilterCounts.myRequests}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleQuickFilter('high-priority')}
+            aria-pressed={activeQuickFilter === 'high-priority'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              activeQuickFilter === 'high-priority'
+                ? 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-500/20'
+                : 'bg-slate-50 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-700 hover:bg-rose-50/50 dark:hover:bg-rose-950/30'
+            }`}
+            title="Show overdue, due within 24h, or urgent EDFs"
+          >
+            <Flame
+              className={`w-3.5 h-3.5 shrink-0 ${
+                activeQuickFilter === 'high-priority' ? 'text-white' : 'text-rose-500'
+              }`}
+            />
+            <span>High Priority</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-black tabular-nums ${
+                activeQuickFilter === 'high-priority'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+              }`}
+            >
+              {quickFilterCounts.highPriority}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleQuickFilter('due-today')}
+            aria-pressed={activeQuickFilter === 'due-today'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              activeQuickFilter === 'due-today'
+                ? 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/20'
+                : 'bg-slate-50 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700 hover:bg-amber-50/50 dark:hover:bg-amber-950/30'
+            }`}
+            title="Show active EDFs with a required date today"
+          >
+            <Calendar
+              className={`w-3.5 h-3.5 shrink-0 ${
+                activeQuickFilter === 'due-today' ? 'text-white' : 'text-amber-600 dark:text-amber-400'
+              }`}
+            />
+            <span>Due Today</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-black tabular-nums ${
+                activeQuickFilter === 'due-today'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              {quickFilterCounts.dueToday}
+            </span>
+          </button>
+
+          {activeQuickFilter && (
+            <button
+              type="button"
+              onClick={() => setActiveQuickFilter(null)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              title="Clear quick filter"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Clear</span>
+            </button>
+          )}
+        </div>
+
         {/* Filter controls */}
         <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
           {/* Category Dropdown */}
@@ -1021,7 +1229,8 @@ export const EDFList: React.FC<EDFListProps> = ({
             selectedStatus !== 'All' ||
             overdueOnly ||
             search !== '' ||
-            dateFilter !== 'all') && (
+            dateFilter !== 'all' ||
+            activeQuickFilter !== null) && (
             <button
               onClick={() => {
                 setSelectedCategory('All');
@@ -1030,8 +1239,9 @@ export const EDFList: React.FC<EDFListProps> = ({
                 setOverdueOnly(false);
                 setSearch('');
                 setDateFilter('all');
+                setActiveQuickFilter(null);
               }}
-              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-semibold ml-auto"
+              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-semibold ml-auto cursor-pointer"
             >
               Reset Filters
             </button>
@@ -1146,30 +1356,25 @@ export const EDFList: React.FC<EDFListProps> = ({
               ) : (
                 filteredEdfs.map((item, rowIndex) => {
                   const isRowSelected = selectedIds.includes(item.id);
-                  const isOverdue = item.status === 'Overdue' || item.isOverdue;
+                  const effectiveState = getEffectiveEdfState(item);
                   const isDueSoon = isDueWithin24Hours(item.requiredDate, item.status);
                   const searchMatch = checkEdfMatchesSearch(item, search);
                   const isItemMatch = !search.trim() || searchMatch.isMatch;
                   const isDimmed = search.trim().length > 0 && dimNonMatching && !isItemMatch;
                   const entryDelayMs = Math.min(rowIndex, 10) * 20;
+                  const rowStatusClasses = getEdfStatusBorderClasses(item, {
+                    variant: 'row',
+                    isDimmed,
+                    isSearchMatch: Boolean(search.trim() && isItemMatch),
+                    isRowSelected,
+                  });
 
                   return (
                     <React.Fragment key={`${filterAnimationKey}-${item.id}`}>
                       <tr
+                        data-status={effectiveState.effectiveStatus}
                         style={!isDimmed ? { animationDelay: `${entryDelayMs}ms` } : undefined}
-                        className={`transition-all duration-200 group ${!isDimmed ? 'edf-item-enter' : ''} ${
-                          isDimmed
-                            ? 'opacity-30 dark:opacity-20 contrast-75 saturate-50 hover:opacity-95 hover:contrast-100 hover:saturate-100 bg-slate-100/50 dark:bg-slate-900/30 border-l-2 border-l-slate-300 dark:border-l-slate-700'
-                            : isOverdue
-                            ? 'bg-red-50/40 dark:bg-red-950/25 font-medium border-l-4 border-l-red-600'
-                            : isDueSoon
-                            ? 'bg-amber-50/25 dark:bg-amber-950/20 font-medium border-l-4 border-l-amber-500'
-                            : isRowSelected
-                            ? 'bg-indigo-50/30 dark:bg-indigo-950/20'
-                            : search.trim() && isItemMatch
-                            ? 'bg-amber-50/35 dark:bg-amber-950/25 border-l-4 border-l-amber-500 dark:border-l-amber-400 ring-1 ring-amber-400/30 dark:ring-amber-500/20 shadow-xs'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
-                        }`}
+                        className={`transition-all duration-200 group ${!isDimmed ? 'edf-item-enter' : ''} ${rowStatusClasses}`}
                       >
                       {isAdmin && (
                         <td className="py-2.5 px-3 text-center">
@@ -1564,7 +1769,7 @@ export const EDFList: React.FC<EDFListProps> = ({
         </div>
 
         {/* MOBILE RESPONSIVE CARDS VIEW (Visible only on <768px screens, tested for 320px, 375px, 390px, 430px) */}
-        <div className="block md:hidden w-full min-w-0 divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="block md:hidden w-full min-w-0 p-2.5 sm:p-3 space-y-2.5 bg-slate-50/50 dark:bg-slate-950/30">
           {filteredEdfs.length === 0 ? (
             <div className="py-10 px-4 text-center text-slate-400 dark:text-slate-500">
               <AlertOctagon className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
@@ -1575,28 +1780,24 @@ export const EDFList: React.FC<EDFListProps> = ({
             </div>
           ) : (
             filteredEdfs.map((item, cardIndex) => {
-              const isOverdue = item.status === 'Overdue' || item.isOverdue;
+              const effectiveState = getEffectiveEdfState(item);
               const isDueSoon = isDueWithin24Hours(item.requiredDate, item.status);
               const searchMatch = checkEdfMatchesSearch(item, search);
               const isItemMatch = !search.trim() || searchMatch.isMatch;
               const isDimmed = search.trim().length > 0 && dimNonMatching && !isItemMatch;
               const entryDelayMs = Math.min(cardIndex, 10) * 20;
+              const cardStatusClasses = getEdfStatusBorderClasses(item, {
+                variant: 'card',
+                isDimmed,
+                isSearchMatch: Boolean(search.trim() && isItemMatch),
+              });
 
               return (
                 <div
                   key={`${filterAnimationKey}-card-${item.id}`}
+                  data-status={effectiveState.effectiveStatus}
                   style={!isDimmed ? { animationDelay: `${entryDelayMs}ms` } : undefined}
-                  className={`p-3.5 sm:p-4 space-y-3 min-w-0 transition-all duration-200 ${!isDimmed ? 'edf-item-enter' : ''} ${
-                    isDimmed
-                      ? 'opacity-30 dark:opacity-20 contrast-75 saturate-50 hover:opacity-95 hover:contrast-100 hover:saturate-100 bg-slate-100/40 dark:bg-slate-900/30 border-l-2 border-l-slate-300 dark:border-l-slate-700'
-                      : isOverdue
-                      ? 'bg-red-50/40 dark:bg-red-950/20 border-l-4 border-l-red-600'
-                      : isDueSoon
-                      ? 'bg-amber-50/25 dark:bg-amber-950/15 border-l-4 border-l-amber-500'
-                      : search.trim() && isItemMatch
-                      ? 'bg-amber-50/30 dark:bg-amber-950/20 border-l-4 border-l-amber-500 ring-1 ring-amber-400/30'
-                      : ''
-                  }`}
+                  className={`p-3.5 sm:p-4 space-y-3 w-full min-w-0 rounded-2xl border shadow-2xs transition-all duration-200 ${!isDimmed ? 'edf-item-enter' : ''} ${cardStatusClasses}`}
                 >
                   {/* 1. EDF Number + Status */}
                   <div className="flex items-start justify-between gap-2 min-w-0">

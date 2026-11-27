@@ -1,6 +1,6 @@
 // IndexedDB Offline Storage and Sync Engine for EDF Management System
 import { EDF, Category, DashboardStats, User, EDFStatusHistory } from '../types.ts';
-import { deduplicateEdfsByNumber, getEffectiveEdfState } from './exportHelpers.ts';
+import { deduplicateEdfsByNumber, getEffectiveEdfState, sortEdfsByCreationDesc } from './exportHelpers.ts';
 
 const DB_NAME = 'edf_system_db';
 const DB_VERSION = 2;
@@ -104,7 +104,7 @@ export async function saveLocalEDFs(incomingEdfs: EDF[]): Promise<void> {
       return (isPending || isTempId) && notInIncoming;
     });
 
-    const mergedList = [...incomingEdfs, ...pendingOfflineRecords];
+    const mergedList = sortEdfsByCreationDesc([...incomingEdfs, ...pendingOfflineRecords]);
 
     const { store, tx } = await getStore('edfs', 'readwrite');
     const clearReq = store.clear();
@@ -131,7 +131,7 @@ export async function getLocalEDFs(): Promise<EDF[]> {
     const { store } = await getStore('edfs', 'readonly');
     const req = store.getAll();
     return new Promise((res, rej) => {
-      req.onsuccess = () => res(req.result || []);
+      req.onsuccess = () => res(sortEdfsByCreationDesc(req.result || []));
       req.onerror = () => rej(req.error);
     });
   } catch (err) {

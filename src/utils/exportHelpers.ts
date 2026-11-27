@@ -53,6 +53,38 @@ export function normalizeEdfNumber(edfNumber?: string | null): string {
 }
 
 /**
+ * Extracts the numeric creation timestamp (ms) from an EDF record's createdAt field.
+ * Returns 0 when createdAt is missing or invalid so dated records sort above undated ones.
+ */
+export function getEdfCreationTimestampMs(edf: Pick<EDF, 'createdAt'>): number {
+  if (!edf.createdAt) return 0;
+  const ms = new Date(edf.createdAt).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Comparator that orders EDF records by actual creation timestamp (Newest First),
+ * using record ID descending only as a deterministic tie-breaker.
+ */
+export function compareEdfsByCreationDesc(a: EDF, b: EDF): number {
+  const timeA = getEdfCreationTimestampMs(a);
+  const timeB = getEdfCreationTimestampMs(b);
+  if (timeB !== timeA) {
+    return timeB - timeA;
+  }
+  return (b.id ?? 0) - (a.id ?? 0);
+}
+
+/**
+ * Returns a new array of EDF records sorted by Creation Date & Time (Newest First).
+ */
+export function sortEdfsByCreationDesc(edfs: EDF[]): EDF[] {
+  if (!edfs || edfs.length === 0) return [];
+  if (edfs.length === 1) return [...edfs];
+  return [...edfs].sort(compareEdfsByCreationDesc);
+}
+
+/**
  * Computes effective receiving & overdue state for an EDF without mutating it.
  */
 export function getEffectiveEdfState(edf: EDF, nowMs: number = Date.now()): EffectiveEdfState {
@@ -392,7 +424,9 @@ export function filterEdfsForExport(
     nowMs = Date.now(),
   } = options;
 
-  const uniqueAllEdfs = deduplicateEdfsByNumber(edfs);
+  const uniqueAllEdfs = sortEdfsByCreationDesc(
+    deduplicateEdfsByNumber(sortEdfsByCreationDesc(edfs))
+  );
 
   // Scope by category, search, and date before calculating status bucket counts
   const scoped = uniqueAllEdfs.filter((edf) => {
