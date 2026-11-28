@@ -12,16 +12,22 @@ import {
   getExportFilterLabel,
 } from '../utils/exportHelpers.ts';
 import { generateMergedEdfPdf } from '../utils/pdfGenerator.ts';
-import { computeMonthlyEdfTrend } from '../utils/trendHelpers.ts';
+import {
+  computeStatusMatrixTrends,
+  StatusMatrixPoint,
+  StatusTrendDelta,
+} from '../utils/trendHelpers.ts';
 import {
   ResponsiveContainer,
   LineChart,
   Line,
+  AreaChart,
+  Area,
+  ReferenceLine,
   XAxis,
   YAxis,
   Tooltip,
   CartesianGrid,
-  Legend,
 } from 'recharts';
 import {
   FileText,
@@ -39,6 +45,8 @@ import {
   AlertTriangle,
   ArrowRight,
   TrendingUp,
+  TrendingDown,
+  Minus,
   History,
   FileUp,
   Download,
@@ -103,41 +111,150 @@ const CustomChartTooltip = ({ active, payload }: any) => {
   return null;
 };
 
-const MonthlyTrendTooltip = ({ active, payload }: any) => {
-  if (active && payload && payload.length) {
-    const point = payload[0].payload;
-    return (
-      <div className="p-3 rounded-2xl bg-slate-900/95 text-white dark:bg-slate-800/95 border border-slate-700 shadow-xl backdrop-blur-md text-xs space-y-2 min-w-[190px]">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-700/80 pb-1.5">
-          <span className="font-bold text-slate-100">{point.fullMonthLabel}</span>
-          <span className="font-mono text-[11px] font-semibold text-slate-300 tabular-nums">
-            {point.completionRate}% rate
-          </span>
-        </div>
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-slate-300 flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 inline-block" />
-              <span>Submitted EDFs</span>
-            </span>
-            <span className="font-mono font-bold text-sm text-white tabular-nums">
-              {point.submitted}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-slate-300 flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" />
-              <span>Completed EDFs</span>
-            </span>
-            <span className="font-mono font-bold text-sm text-emerald-300 tabular-nums">
-              {point.completed}
-            </span>
-          </div>
-        </div>
+interface StatusSparklineTooltipProps {
+  active?: boolean;
+  payload?: any[];
+  metricLabel: string;
+}
+
+const StatusSparklineTooltip: React.FC<StatusSparklineTooltipProps> = ({
+  active,
+  payload,
+  metricLabel,
+}) => {
+  if (!active || !payload || payload.length === 0) return null;
+  const entry = payload[0];
+  const point = entry.payload as StatusMatrixPoint;
+  const value = typeof entry.value === 'number' ? entry.value : 0;
+
+  return (
+    <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/95 dark:bg-slate-800/95 text-white border border-slate-700 shadow-lg text-[11px] pointer-events-none whitespace-nowrap">
+      <div className="text-[10px] text-slate-300 font-semibold">{point.fullLabel}</div>
+      <div className="font-mono font-bold text-white tabular-nums mt-0.5">
+        {value} {metricLabel}
       </div>
-    );
-  }
-  return null;
+    </div>
+  );
+};
+
+interface StatusMatrixSparklineProps {
+  points: StatusMatrixPoint[];
+  dataKey: 'total' | 'pending' | 'partiallyReceived' | 'received' | 'overdue';
+  color: string;
+  gradientId: string;
+  metricLabel: string;
+  windowLabel: string;
+}
+
+const StatusMatrixSparkline: React.FC<StatusMatrixSparklineProps> = ({
+  points,
+  dataKey,
+  color,
+  gradientId,
+  metricLabel,
+  windowLabel,
+}) => {
+  const values = points.map((p) => p[dataKey]);
+  const maxVal = values.length > 0 ? Math.max(...values) : 0;
+  const avgVal =
+    values.length > 0 ? values.reduce((sum, val) => sum + val, 0) / values.length : 0;
+  const startLabel = points[0]?.shortLabel || '';
+  const endLabel = points[points.length - 1]?.shortLabel || '';
+
+  return (
+    <div className="my-2 w-full min-w-0">
+      <div className="h-14 w-full min-w-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={points} margin={{ top: 6, right: 5, left: 5, bottom: 2 }}>
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor={color} stopOpacity={0.28} />
+                <stop offset="95%" stopColor={color} stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid
+              strokeDasharray="3 3"
+              vertical={false}
+              stroke="#94a3b8"
+              strokeOpacity={0.22}
+            />
+            <XAxis dataKey="shortLabel" hide />
+            <YAxis hide domain={[0, Math.max(maxVal, 2)]} />
+            {avgVal > 0 && (
+              <ReferenceLine
+                y={avgVal}
+                stroke={color}
+                strokeDasharray="2 3"
+                strokeOpacity={0.4}
+              />
+            )}
+            <Tooltip
+              allowEscapeViewBox={{ x: true, y: true }}
+              cursor={{ stroke: color, strokeWidth: 1, strokeDasharray: '3 3' }}
+              content={<StatusSparklineTooltip metricLabel={metricLabel} />}
+            />
+            <Area
+              type="monotone"
+              dataKey={dataKey}
+              stroke={color}
+              strokeWidth={2}
+              fill={`url(#${gradientId})`}
+              fillOpacity={1}
+              isAnimationActive={false}
+              dot={{ r: 2, fill: color, stroke: '#ffffff', strokeWidth: 1 }}
+              activeDot={{ r: 3.5, fill: color, stroke: '#ffffff', strokeWidth: 1.5 }}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="flex items-center justify-between text-[9px] font-mono text-slate-400 dark:text-slate-500 px-0.5 mt-0.5">
+        <span>{startLabel}</span>
+        <span className="text-[8px] font-sans uppercase tracking-wider opacity-75">
+          {windowLabel}
+        </span>
+        <span>{endLabel}</span>
+      </div>
+    </div>
+  );
+};
+
+const renderTrendDeltaBadge = (
+  delta: StatusTrendDelta,
+  colorVariant: 'rose' | 'amber' | 'sky' | 'emerald' | 'overdue'
+) => {
+  const Icon =
+    delta.direction === 'up'
+      ? TrendingUp
+      : delta.direction === 'down'
+      ? TrendingDown
+      : Minus;
+
+  const paletteClass = (() => {
+    switch (colorVariant) {
+      case 'amber':
+        return 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60';
+      case 'sky':
+        return 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200/80 dark:border-sky-800/60';
+      case 'emerald':
+        return 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60';
+      case 'overdue':
+        return delta.recentTotal > 0 || delta.previousTotal > 0
+          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/60'
+          : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60';
+      case 'rose':
+      default:
+        return 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/60';
+    }
+  })();
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums ${paletteClass}`}
+    >
+      <Icon className="w-2.5 h-2.5 shrink-0" />
+      <span>{delta.label}</span>
+    </span>
+  );
 };
 
 // Helper to deduplicate activity logs, preventing duplicate entries for creation/import events
@@ -227,9 +344,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [statsStatusFilter, setStatsStatusFilter] = useState<ExportFilterType>('Total');
   const [statsCategoryFilter, setStatsCategoryFilter] = useState<string>('All');
   const [statsSpecificEdf, setStatsSpecificEdf] = useState<string>('');
-  const [monthlyRangeMonths, setMonthlyRangeMonths] = useState<6 | 12>(12);
-  const [showSubmittedSeries, setShowSubmittedSeries] = useState(true);
-  const [showCompletedSeries, setShowCompletedSeries] = useState(true);
 
   const getActivityCategory = (action: string): 'creation' | 'update' | 'status' | 'deletion' | 'other' => {
     const act = action.toLowerCase();
@@ -499,10 +613,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
   }, [hasEdfsData, uniqueEdfs, stats.creationHistory7Days]);
 
-  // Monthly trend of Submitted vs. Completed unique EDF records (reacts to active filters & window)
-  const monthlyTrend = useMemo(() => {
-    return computeMonthlyEdfTrend(uniqueEdfs, monthlyRangeMonths);
-  }, [uniqueEdfs, monthlyRangeMonths]);
+  // Real 8-point Status Matrix trend series (reacts to active Dashboard filters)
+  const statusMatrixTrends = useMemo(() => {
+    return computeStatusMatrixTrends(uniqueEdfs);
+  }, [uniqueEdfs]);
 
   const getBannerGradient = (acc: AccentColor) => {
     switch (acc) {
@@ -850,7 +964,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           {/* Total EDFs Card */}
           <button
             onClick={() => onFilterNavigate('all')}
-            className="group p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 text-left flex flex-col justify-between cursor-pointer"
+            className="group min-w-0 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 text-left flex flex-col justify-between cursor-pointer"
           >
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
@@ -860,30 +974,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <FileText className="w-4 h-4" />
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-baseline justify-between gap-1">
-                <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">
                   {effectiveTotal}
                 </span>
-                <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-0.5">
-                  <span>Unique EDFs</span>
-                </span>
+                {renderTrendDeltaBadge(statusMatrixTrends.trends.total, 'rose')}
               </div>
 
-              {/* Trend line sparkline */}
-              <div className="my-1.5 h-6 w-full overflow-hidden">
-                <svg className="w-full h-full" viewBox="0 0 100 24" preserveAspectRatio="none">
-                  <defs>
-                    <linearGradient id="trend-total" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.35" />
-                      <stop offset="100%" stopColor="#f43f5e" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M0,20 Q20,16 40,14 T70,8 T100,4 L100,24 L0,24 Z" fill="url(#trend-total)" />
-                  <path d="M0,20 Q20,16 40,14 T70,8 T100,4" fill="none" stroke="#f43f5e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <circle cx="100" cy="4" r="2" fill="#f43f5e" />
-                </svg>
-              </div>
+              {/* Real Data-Driven Trend Chart */}
+              <StatusMatrixSparkline
+                points={statusMatrixTrends.points}
+                dataKey="total"
+                color="#f43f5e"
+                gradientId="status-trend-total"
+                metricLabel="Total EDFs"
+                windowLabel={statusMatrixTrends.windowLabel}
+              />
 
               <div className={`flex items-center justify-between text-[11px] ${getAccentText(accent)} font-bold mt-1`}>
                 <span>View all records</span>
@@ -897,44 +1004,41 @@ export const Dashboard: React.FC<DashboardProps> = ({
             const Icon = card.icon;
             const isOverdueAlert = card.isOverdue && card.count > 0;
 
-            // Trend line configuration per card
             const trendConfig = {
               Pending: {
                 color: '#f59e0b',
-                gradientId: 'trend-pending',
-                path: 'M0,14 Q25,8 50,16 T75,10 T100,12',
-                endY: 12,
-                badge: 'Queue flow',
+                gradientId: 'status-trend-pending',
+                dataKey: 'pending' as const,
+                delta: statusMatrixTrends.trends.pending,
+                variant: 'amber' as const,
               },
               'Partially Received': {
                 color: '#0284c7',
-                gradientId: 'trend-partially-received',
-                path: 'M0,20 Q30,18 55,12 T80,8 T100,5',
-                endY: 5,
-                badge: 'In-progress',
+                gradientId: 'status-trend-partial',
+                dataKey: 'partiallyReceived' as const,
+                delta: statusMatrixTrends.trends.partiallyReceived,
+                variant: 'sky' as const,
               },
               Received: {
                 color: '#10b981',
-                gradientId: 'trend-received',
-                path: 'M0,22 Q35,20 60,12 T85,6 T100,3',
-                endY: 3,
-                badge: 'All items in',
+                gradientId: 'status-trend-received',
+                dataKey: 'received' as const,
+                delta: statusMatrixTrends.trends.received,
+                variant: 'emerald' as const,
               },
               Overdue: {
                 color: '#e11d48',
-                gradientId: 'trend-overdue',
-                path: isOverdueAlert
-                  ? 'M0,18 Q30,12 60,8 T80,4 T100,2'
-                  : 'M0,6 Q30,14 60,18 T85,20 T100,22',
-                endY: isOverdueAlert ? 2 : 22,
-                badge: isOverdueAlert ? 'Attention' : 'Contained',
+                gradientId: 'status-trend-overdue',
+                dataKey: 'overdue' as const,
+                delta: statusMatrixTrends.trends.overdue,
+                variant: 'overdue' as const,
               },
             }[card.id] || {
               color: '#64748b',
-              gradientId: `trend-${card.id}`,
-              path: 'M0,16 Q50,8 100,16',
-              endY: 16,
-              badge: 'Steady',
+              gradientId: `status-trend-${card.id}`,
+              dataKey: 'total' as const,
+              delta: statusMatrixTrends.trends.total,
+              variant: 'rose' as const,
             };
 
             return (
@@ -945,7 +1049,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     ? onFilterNavigate('overdue')
                     : onFilterNavigate('status', card.id)
                 }
-                className={`group p-4 rounded-2xl bg-white dark:bg-slate-900 border ${
+                className={`group min-w-0 p-4 rounded-2xl bg-white dark:bg-slate-900 border ${
                   isOverdueAlert
                     ? 'border-2 border-rose-500 dark:border-rose-500 bg-rose-50/40 dark:bg-rose-950/25 shadow-md shadow-rose-500/20'
                     : `border-slate-200 dark:border-slate-800 ${card.hoverBorder}`
@@ -963,51 +1067,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <Icon className={`w-4 h-4 ${isOverdueAlert ? 'text-rose-600 dark:text-rose-400' : ''}`} />
                   </div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-baseline justify-between gap-1">
-                    <span className={`text-2xl sm:text-3xl font-black tracking-tight ${card.countColor}`}>
+                    <span className={`text-2xl sm:text-3xl font-black tracking-tight tabular-nums ${card.countColor}`}>
                       {card.count}
                     </span>
-                    <span
-                      className="text-[10px] font-bold px-1.5 py-0.2 rounded-md"
-                      style={{
-                        backgroundColor: `${trendConfig.color}15`,
-                        color: trendConfig.color,
-                      }}
-                    >
-                      {trendConfig.badge}
-                    </span>
+                    {renderTrendDeltaBadge(trendConfig.delta, trendConfig.variant)}
                   </div>
 
-                  {/* Trend line sparkline */}
-                  <div className="my-1.5 h-6 w-full overflow-hidden">
-                    <svg className="w-full h-full" viewBox="0 0 100 24" preserveAspectRatio="none">
-                      <defs>
-                        <linearGradient id={trendConfig.gradientId} x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor={trendConfig.color} stopOpacity="0.35" />
-                          <stop offset="100%" stopColor={trendConfig.color} stopOpacity="0.0" />
-                        </linearGradient>
-                      </defs>
-                      <path
-                        d={`${trendConfig.path} L100,24 L0,24 Z`}
-                        fill={`url(#${trendConfig.gradientId})`}
-                      />
-                      <path
-                        d={trendConfig.path}
-                        fill="none"
-                        stroke={trendConfig.color}
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <circle
-                        cx="100"
-                        cy={trendConfig.endY}
-                        r="2"
-                        fill={trendConfig.color}
-                      />
-                    </svg>
-                  </div>
+                  {/* Real Data-Driven Trend Chart */}
+                  <StatusMatrixSparkline
+                    points={statusMatrixTrends.points}
+                    dataKey={trendConfig.dataKey}
+                    color={trendConfig.color}
+                    gradientId={trendConfig.gradientId}
+                    metricLabel={card.name}
+                    windowLabel={statusMatrixTrends.windowLabel}
+                  />
 
                   <div className="mt-1 flex items-center justify-between gap-1 text-[11px]">
                     {card.id === 'Pending' ? (
@@ -1234,177 +1310,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 dot={{ r: 3.5, fill: '#f43f5e', strokeWidth: 2, stroke: '#ffffff' }}
                 activeDot={{ r: 5.5, fill: '#f43f5e', stroke: '#ffffff', strokeWidth: 2 }}
               />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* MONTHLY SUBMITTED VS. COMPLETED EDF TREND LINE CHART (RECHARTS)           */}
-      {/* ========================================================================= */}
-      <div
-        data-testid="monthly-trend-chart-card"
-        className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5 w-full min-w-0"
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="p-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-900/60 shrink-0">
-              <TrendingUp className="w-3.5 h-3.5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-xs font-black text-slate-900 dark:text-white tracking-tight">
-                Monthly EDF Trend: Submitted vs. Completed
-              </h3>
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                Submitted vs. completed (received) unique EDFs over the last {monthlyRangeMonths} months
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0">
-            {/* Tabular Summary Strip */}
-            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-600 dark:text-slate-300 pr-0 sm:pr-2 border-r-0 sm:border-r border-slate-200 dark:border-slate-800">
-              <div>
-                <span className="text-[10px] text-slate-400 block leading-tight">Submitted</span>
-                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                  {monthlyTrend.totalSubmitted}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 block leading-tight">Completed</span>
-                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {monthlyTrend.totalCompleted}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 block leading-tight">Fulfillment</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
-                  {monthlyTrend.overallCompletionRate}%
-                </span>
-              </div>
-            </div>
-
-            {/* Series Toggle Buttons */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (showSubmittedSeries && !showCompletedSeries) return;
-                  setShowSubmittedSeries((v) => !v);
-                }}
-                aria-pressed={showSubmittedSeries}
-                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                  showSubmittedSeries
-                    ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${showSubmittedSeries ? 'bg-indigo-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
-                <span>Submitted</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (showCompletedSeries && !showSubmittedSeries) return;
-                  setShowCompletedSeries((v) => !v);
-                }}
-                aria-pressed={showCompletedSeries}
-                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                  showCompletedSeries
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${showCompletedSeries ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
-                <span>Completed</span>
-              </button>
-            </div>
-
-            {/* 6M / 12M Segmented Control */}
-            <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0">
-              <button
-                type="button"
-                onClick={() => setMonthlyRangeMonths(6)}
-                className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  monthlyRangeMonths === 6
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                6 Months
-              </button>
-              <button
-                type="button"
-                onClick={() => setMonthlyRangeMonths(12)}
-                className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  monthlyRangeMonths === 12
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                12 Months
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Recharts Multi-Series Line Chart (Compact Height) */}
-        <div className="w-full min-w-0 overflow-hidden h-40 sm:h-44 pt-0.5">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={monthlyTrend.data}
-              margin={{ top: 6, right: 12, left: -22, bottom: 0 }}
-            >
-              <CartesianGrid
-                strokeDasharray="3 3"
-                vertical={false}
-                stroke="#e2e8f0"
-                className="dark:stroke-slate-800"
-              />
-              <XAxis
-                dataKey="monthLabel"
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 10, fill: '#94a3b8', fontWeight: 600 }}
-                dy={4}
-              />
-              <YAxis
-                allowDecimals={false}
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 10, fill: '#94a3b8', fontFamily: 'monospace' }}
-                dx={-4}
-              />
-              <Tooltip content={<MonthlyTrendTooltip />} />
-              <Legend
-                verticalAlign="top"
-                align="right"
-                height={22}
-                iconType="circle"
-                wrapperStyle={{ fontSize: '11px', fontWeight: 600 }}
-              />
-              {showSubmittedSeries && (
-                <Line
-                  type="monotone"
-                  dataKey="submitted"
-                  name="Submitted EDFs"
-                  stroke="#6366f1"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: '#6366f1', strokeWidth: 1.5, stroke: '#ffffff' }}
-                  activeDot={{ r: 4.5, fill: '#6366f1', stroke: '#ffffff', strokeWidth: 2 }}
-                />
-              )}
-              {showCompletedSeries && (
-                <Line
-                  type="monotone"
-                  dataKey="completed"
-                  name="Completed EDFs"
-                  stroke="#10b981"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: '#10b981', strokeWidth: 1.5, stroke: '#ffffff' }}
-                  activeDot={{ r: 4.5, fill: '#10b981', stroke: '#ffffff', strokeWidth: 2 }}
-                />
-              )}
             </LineChart>
           </ResponsiveContainer>
         </div>
